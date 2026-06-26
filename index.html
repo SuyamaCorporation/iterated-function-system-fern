@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>反復関数系 IFS フラクタル エディター</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 min-h-screen text-white">
+<div class="max-w-4xl mx-auto px-4 py-8">
+  <h1 class="text-2xl font-bold text-white mb-1">反復関数系 IFS フラクタル エディター</h1>
+  <p class="text-sm text-gray-400 mb-5">アフィン変換を調整してリアルタイムにフラクタルを描画します。</p>
+
+  <div class="flex flex-wrap gap-3 mb-5">
+    <button onclick="loadPreset('fern')" class="px-3 py-1.5 rounded-lg bg-green-700 hover:bg-green-600 text-sm font-medium">シダ</button>
+    <button onclick="loadPreset('dragon')" class="px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-600 text-sm font-medium">ドラゴン</button>
+    <button onclick="loadPreset('triangle')" class="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-600 text-sm font-medium">三角</button>
+    <button onclick="loadPreset('tree')" class="px-3 py-1.5 rounded-lg bg-yellow-700 hover:bg-yellow-600 text-sm font-medium">木</button>
+    <button onclick="randomize()" class="px-3 py-1.5 rounded-lg bg-gray-600 hover:bg-gray-500 text-sm font-medium">ランダム</button>
+    <div class="ml-auto flex items-center gap-2">
+      <label class="text-xs text-gray-400" for="pointCount">点数</label>
+      <select id="pointCount" class="bg-gray-700 text-white text-sm rounded px-2 py-1" aria-label="点の数">
+        <option value="100000">10万</option>
+        <option value="500000" selected>50万</option>
+        <option value="1000000">100万</option>
+      </select>
+      <button onclick="render()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm font-medium">描画</button>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+    <!-- IFS Table -->
+    <div class="bg-gray-800 rounded-xl p-4">
+      <h2 class="text-sm font-semibold text-gray-300 mb-3">アフィン変換（4件）</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs" role="grid" aria-label="アフィン変換パラメータ">
+          <thead>
+            <tr class="text-gray-500">
+              <th class="py-1 pr-1 text-left">確率</th>
+              <th class="py-1 pr-1">a</th><th class="py-1 pr-1">b</th>
+              <th class="py-1 pr-1">c</th><th class="py-1 pr-1">d</th>
+              <th class="py-1 pr-1">e</th><th class="py-1">f</th>
+            </tr>
+          </thead>
+          <tbody id="ifsTable"></tbody>
+        </table>
+      </div>
+      <p class="text-xs text-gray-500 mt-2">変換: x' = ax+by+e, y' = cx+dy+f</p>
+    </div>
+
+    <!-- Canvas -->
+    <div class="flex justify-center">
+      <canvas id="canvas" width="500" height="600" class="rounded-xl border border-gray-700 max-w-full" aria-label="IFSフラクタルキャンバス"></canvas>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const STORAGE_KEY = 'ifsFractalEditor_v1';
+
+// Each transform: { p, a, b, c, d, e, f }
+let transforms = [];
+
+const PRESETS = {
+  fern: [
+    { p:0.01, a:0,    b:0,    c:0,    d:0.16, e:0,    f:0 },
+    { p:0.85, a:0.85, b:0.04, c:-0.04,d:0.85, e:0,    f:1.6 },
+    { p:0.07, a:0.20, b:-0.26,c:0.23, d:0.22, e:0,    f:1.6 },
+    { p:0.07, a:-0.15,b:0.28, c:0.26, d:0.24, e:0,    f:0.44 },
+  ],
+  dragon: [
+    { p:0.5,  a:0.5,  b:-0.5, c:0.5,  d:0.5,  e:0,    f:0 },
+    { p:0.5,  a:-0.5, b:-0.5, c:-0.5, d:0.5,  e:1,    f:0 },
+    { p:0,    a:0,    b:0,    c:0,    d:0,    e:0,    f:0 },
+    { p:0,    a:0,    b:0,    c:0,    d:0,    e:0,    f:0 },
+  ],
+  triangle: [
+    { p:0.333,a:0.5,  b:0,    c:0,    d:0.5,  e:0,    f:0 },
+    { p:0.333,a:0.5,  b:0,    c:0,    d:0.5,  e:0.5,  f:0 },
+    { p:0.334,a:0.5,  b:0,    c:0,    d:0.5,  e:0.25, f:0.5 },
+    { p:0,    a:0,    b:0,    c:0,    d:0,    e:0,    f:0 },
+  ],
+  tree: [
+    { p:0.1,  a:0,    b:0,    c:0,    d:0.5,  e:0,    f:0 },
+    { p:0.45, a:0.42, b:-0.42,c:0.42, d:0.42, e:0,    f:0.2 },
+    { p:0.45, a:0.42, b:0.42, c:-0.42,d:0.42, e:0,    f:0.2 },
+    { p:0,    a:0,    b:0,    c:0,    d:0,    e:0,    f:0 },
+  ],
+};
+
+function loadPreset(name) {
+  transforms = PRESETS[name].map(t => ({...t}));
+  renderTable();
+  render();
+}
+
+function randomize() {
+  transforms = Array.from({length:4}, (_,i) => ({
+    p: 0.25,
+    a: (Math.random()-0.5)*1.2,
+    b: (Math.random()-0.5)*0.8,
+    c: (Math.random()-0.5)*0.8,
+    d: (Math.random()-0.5)*1.2,
+    e: (Math.random()-0.5)*0.5,
+    f: (Math.random()-0.5)*0.5,
+  }));
+  // normalize probabilities
+  const total = transforms.reduce((s,t)=>s+t.p,0);
+  transforms.forEach(t => t.p = t.p/total);
+  renderTable();
+  render();
+}
+
+function renderTable() {
+  const tbody = document.getElementById('ifsTable');
+  tbody.innerHTML = transforms.map((t, i) => {
+    const fields = ['p','a','b','c','d','e','f'];
+    return `<tr class="border-t border-gray-700">
+      ${fields.map(f => `
+        <td class="py-0.5 pr-1">
+          <input type="number" step="0.01" value="${t[f].toFixed(3)}"
+            onchange="updateTransform(${i},'${f}',this.value)"
+            class="w-12 bg-gray-700 rounded px-1 py-0.5 text-white text-xs text-right focus:ring-1 focus:ring-blue-400 outline-none"
+            aria-label="変換${i+1} ${f}">
+        </td>`).join('')}
+    </tr>`;
+  }).join('');
+}
+
+function updateTransform(i, field, val) {
+  transforms[i][field] = parseFloat(val) || 0;
+  render();
+}
+
+function render() {
+  const W = canvas.width, H = canvas.height;
+  const N = parseInt(document.getElementById('pointCount').value);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, W, H);
+
+  // Build cumulative probabilities
+  let cum = 0;
+  const cumProbs = transforms.map(t => { cum += Math.max(0, t.p); return cum; });
+  const totalP = cum;
+
+  // Compute bounds first with small sample
+  let x = 0, y = 0;
+  let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+  for (let i = 0; i < 5000; i++) {
+    const r = Math.random() * totalP;
+    let ti = transforms.findIndex((_,i) => r <= cumProbs[i]);
+    if (ti < 0) ti = 0;
+    const {a,b,c,d,e,f} = transforms[ti];
+    const nx = a*x + b*y + e;
+    const ny = c*x + d*y + f;
+    x = nx; y = ny;
+    if (isFinite(x) && isFinite(y)) {
+      minX=Math.min(minX,x); maxX=Math.max(maxX,x);
+      minY=Math.min(minY,y); maxY=Math.max(maxY,y);
+    }
+  }
+  if (!isFinite(minX)) { minX=-2; maxX=2; minY=-2; maxY=2; }
+  const pad = 0.05;
+  const rw = maxX - minX || 1, rh = maxY - minY || 1;
+  minX -= rw*pad; maxX += rw*pad; minY -= rh*pad; maxY += rh*pad;
+
+  // Draw points
+  const imgData = ctx.getImageData(0, 0, W, H);
+  const d = imgData.data;
+  x = 0; y = 0;
+  for (let n = 0; n < N; n++) {
+    const r = Math.random() * totalP;
+    let ti = transforms.findIndex((_,i) => r <= cumProbs[i]);
+    if (ti < 0) ti = 0;
+    const {a,b,c,d: td,e,f} = transforms[ti];
+    const nx = a*x + b*y + e;
+    const ny = c*x + td*y + f;
+    x = nx; y = ny;
+    if (!isFinite(x) || !isFinite(y)) { x=0; y=0; continue; }
+    const px = Math.floor((x - minX) / (maxX - minX) * W);
+    const py = Math.floor(H - (y - minY) / (maxY - minY) * H);
+    if (px >= 0 && px < W && py >= 0 && py < H) {
+      const idx = (py * W + px) * 4;
+      // Additive blending
+      d[idx] = Math.min(255, d[idx] + 2);
+      d[idx+1] = Math.min(255, d[idx+1] + 8);
+      d[idx+2] = Math.min(255, d[idx+2] + 3);
+      d[idx+3] = 255;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+loadPreset('fern');
+</script>
+</body>
+</html>
